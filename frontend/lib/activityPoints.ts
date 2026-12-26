@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 
 export async function calculateSuggestedPoints({
@@ -6,15 +7,17 @@ export async function calculateSuggestedPoints({
   subActivityCode,
   eventLevel,
   achievementType,
+  client = supabase,
 }: {
   profileId: string
   scheme: string
   subActivityCode: string
   eventLevel: string | null
   achievementType: string
+  client?: SupabaseClient
 }): Promise<{ suggestedPoints: number; maxPoints: number; alreadyEarned: number; message?: string }> {
 
-  const { data: rule } = await supabase
+  const { data: rule } = await client
     .from('ktu_rules')
     .select('*')
     .eq('scheme', scheme)
@@ -62,7 +65,7 @@ export async function calculateSuggestedPoints({
   }
 
   // Fetch student's existing approved points for this specific activity
-  const { data: existing } = await supabase
+  const { data: existing } = await client
     .from('activity_point_records')
     .select('awarded_points, event_level')
     .eq('profile_id', profileId)

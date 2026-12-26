@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { validateKtuRuleUpdate } from '@/lib/validation'
 import Sidebar from '@/components/Sidebar'
 
 const GROUPS = [1, 2, 3]
@@ -27,6 +28,7 @@ export default function AdminKtuRulesPage() {
   const [rules, setRules] = useState<any[]>([])
   const [scheme, setScheme] = useState<'2024' | '2019'>('2024')
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     supabase.from('ktu_rules').select('*').order('scheme').order('sub_activity_code')
@@ -39,10 +41,22 @@ export default function AdminKtuRulesPage() {
   const bySegment = (s: string) => filtered.filter(r => r.segment === s)
 
   const handleUpdate = async (ruleId: string, field: string, value: string) => {
-    const parsed = parseFloat(value)
-    if (isNaN(parsed)) return
-    await supabase.from('ktu_rules').update({ [field]: parsed }).eq('id', ruleId)
-    setRules(prev => prev.map(r => r.id === ruleId ? { ...r, [field]: parsed } : r))
+    const check = validateKtuRuleUpdate({ field, value })
+    if (!check.value) { setError(check.error || 'Invalid value.'); return }
+    const newValue = check.value.value
+    setError('')
+    try {
+      const res = await fetch(`/api/admin/ktu-rules/${ruleId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ field, value }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Could not update the rule.')
+      setRules(prev => prev.map(r => r.id === ruleId ? { ...r, [field]: newValue } : r))
+    } catch (e: any) {
+      setError(e.message || 'Could not update the rule.')
+    }
   }
 
   const numInput = (rule: any, field: string) => (
@@ -122,6 +136,12 @@ export default function AdminKtuRulesPage() {
             T1/T2/T3 = Tier points for score-based activities.
           </p>
         </div>
+
+        {error && (
+          <div style={{ background: 'var(--red-glow)', border: '1px solid #f8717120', borderRadius: 'var(--radius-sm)', padding: '10px 14px', fontSize: '12px', color: 'var(--red)', marginBottom: '16px' }}>
+            {error}
+          </div>
+        )}
 
         {loading ? <div className="spinner" /> : (
           <>

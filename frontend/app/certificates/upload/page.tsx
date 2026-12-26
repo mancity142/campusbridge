@@ -4,6 +4,11 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { calculateSuggestedPoints } from '@/lib/activityPoints'
+import {
+  isLevelBasedAchievement,
+  validateCertificateFile,
+  validateCertificateInput,
+} from '@/lib/validation'
 import Sidebar from '@/components/Sidebar'
 
 const GROUPS_2024 = [
@@ -49,8 +54,6 @@ const ACHIEVEMENT_TYPES_2019 = [
   { value: 'tier_2',         label: 'Tier 2 (mid)' },
   { value: 'tier_3',         label: 'Tier 3 (lowest qualifying)' },
 ]
-
-const LEVEL_BASED = ['participation','winner_single','winner_group','first_prize','second_prize','third_prize']
 
 export default function UploadCertificatePage() {
   const router = useRouter()
@@ -135,10 +138,18 @@ export default function UploadCertificatePage() {
   }, [subActivityCode, eventLevel, achievementType, profile])
 
   const handleSubmit = async () => {
-    if (!title.trim())       { setError('Please enter a title.'); return }
-    if (!subActivityCode)    { setError('Please select a sub-activity.'); return }
-    if (!achievementType)    { setError('Please select an achievement type.'); return }
-    if (!file)               { setError('Please attach a certificate file.'); return }
+    const check = validateCertificateInput({
+      title,
+      groupNumber,
+      segment,
+      subActivityCode,
+      achievementType,
+      eventLevel,
+    }, scheme)
+    if (!check.value) { setError(check.error || 'Invalid input.'); return }
+    if (!file) { setError('Please attach a certificate file.'); return }
+    const fileError = validateCertificateFile(file)
+    if (fileError) { setError(fileError); return }
     if (!profile?.faculty_coordinator_id) {
       setError('No faculty coordinator assigned. Go to your profile and set one first.')
       return
@@ -148,39 +159,18 @@ export default function UploadCertificatePage() {
     setError('')
 
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) throw new Error('Not logged in')
+      const form = new FormData()
+      form.append('title', title)
+      form.append('groupNumber', groupNumber === null ? '' : String(groupNumber))
+      form.append('segment', segment)
+      form.append('subActivityCode', subActivityCode)
+      form.append('achievementType', achievementType)
+      form.append('eventLevel', eventLevel)
+      form.append('file', file)
 
-      const ext = file.name.split('.').pop()
-      const filePath = `certificates/${user.id}/${Date.now()}.${ext}`
-      const { error: uploadError } = await supabase.storage.from('certificates').upload(filePath, file)
-      if (uploadError) throw uploadError
-
-      const { suggestedPoints } = await calculateSuggestedPoints({
-        profileId: user.id,
-        scheme,
-        subActivityCode,
-        eventLevel: eventLevel || null,
-        achievementType,
-      })
-
-      const { error: insertError } = await supabase.from('certificates').insert({
-        profile_id: user.id,
-        title: title.trim(),
-        scheme,
-        group_number: is2024 ? groupNumber : null,
-        segment: !is2024 ? segment : null,
-        sub_activity_code: subActivityCode,
-        sub_activity_name: subActivityName,
-        event_level: eventLevel || null,
-        achievement_type: achievementType,
-        suggested_points: suggestedPoints,
-        awarded_points: null,
-        status: 'pending',
-        file_path: filePath,
-        file_deleted: false,
-      })
-      if (insertError) throw insertError
+      const res = await fetch('/api/certificates', { method: 'POST', body: form })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Upload failed')
 
       setSuccess(true)
       setTimeout(() => router.push('/certificates'), 1500)
@@ -199,7 +189,7 @@ export default function UploadCertificatePage() {
     </div>
   )
 
-  const needsLevel = LEVEL_BASED.includes(achievementType)
+  const needsLevel = isLevelBasedAchievement(achievementType)
 
   return (
     <div className="page-wrapper">
@@ -281,7 +271,7 @@ export default function UploadCertificatePage() {
             <div className="card">
               <div className="input-group" style={{ marginBottom: 0 }}>
                 <label className="input-label">Event Level</label>
-                <select className="input" value={eventLevel} onChange={e => setEventLevel(e.target.value)}>
+                <select className="input" value={eventLevel} onChange={e => { setEventLevel(e.target.value); setPreview(null) }}>
                   <option value="">Select level…</option>
                   {EVENT_LEVELS.map(l => <option key={l.value} value={l.value}>{l.label}</option>)}
                 </select>
@@ -326,8 +316,8 @@ export default function UploadCertificatePage() {
 
           <div className="card">
             <div className="input-group" style={{ marginBottom: 0 }}>
-              <label className="input-label">Certificate File (PDF or image)</label>
-              <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="input" onChange={e => setFile(e.target.files?.[0] ?? null)} />
+              <label className="input-label">Certificate File (PDF, max 5 MB)</label>
+              <input type="file" accept=".pdf" className="input" onChange={e => setFile(e.target.files?.[0] ?? null)} />
             </div>
           </div>
 

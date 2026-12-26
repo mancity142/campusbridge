@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { isValidUuid, validateEventInput } from '@/lib/validation'
 import Sidebar from '@/components/Sidebar'
 
 // Local lists to replace the deleted supabase.ts exports
@@ -11,8 +12,8 @@ const EVENT_LEVELS = ['college', 'zonal', 'state', 'national', 'international']
 
 export default function CreateEventPage() {
   const { id } = useParams()
+  const communityId = Array.isArray(id) ? id[0] : (id || '')
   const router = useRouter()
-  const [userId, setUserId] = useState('')
   const [community, setCommunity] = useState<any>(null)
 
   const [title, setTitle] = useState('')
@@ -29,40 +30,50 @@ export default function CreateEventPage() {
 
   useEffect(() => {
     const load = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-      setUserId(user.id)
-
-      const { data: comm } = await supabase.from('communities').select('*').eq('id', id).single()
+      if (!isValidUuid(communityId)) return
+      const { data: comm } = await supabase.from('communities').select('*').eq('id', communityId).single()
       setCommunity(comm)
     }
     load()
-  }, [id])
+  }, [communityId])
 
   const handleSubmit = async () => {
-    if (!title.trim()) { setError('Title is required'); return }
-    if (!eventDate) { setError('Event date is required'); return }
+    if (!isValidUuid(communityId)) { setError('Community id is not valid.'); return }
+    const check = validateEventInput({
+      title,
+      description,
+      eventDate,
+      registrationDeadline: regDeadline,
+      venue,
+      ktuCategory,
+      activityLevel,
+      suggestedPoints,
+      maxParticipants,
+    })
+    if (!check.value) { setError(check.error || 'Invalid input.'); return }
     setSaving(true)
     setError('')
-    
+
     try {
-      const { error: insertError } = await supabase.from('events').insert({
-        community_id: id,
-        title: title.trim(),
-        description: description.trim() || null,
-        event_date: eventDate,
-        registration_deadline: regDeadline || null,
-        venue: venue.trim() || null,
-        ktu_category: ktuCategory || null,
-        activity_level: activityLevel || null,
-        suggested_points: suggestedPoints ? Number(suggestedPoints) : 0,
-        max_participants: maxParticipants ? parseInt(maxParticipants) : null,
-        created_by: userId,
-        banner_index: Math.floor(Math.random() * 8),
+      const res = await fetch(`/api/communities/${communityId}/events`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title,
+          description,
+          eventDate,
+          registrationDeadline: regDeadline,
+          venue,
+          ktuCategory,
+          activityLevel,
+          suggestedPoints,
+          maxParticipants,
+        }),
       })
-      if (insertError) throw insertError
-      
-      router.push(`/communities/${id}`)
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Failed to create event')
+
+      router.push(`/communities/${communityId}`)
     } catch (e: any) {
       setError(e.message || 'Failed to create event')
       setSaving(false)

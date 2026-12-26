@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase, type Scheme } from '@/lib/supabase'
+import { validateBatchInput } from '@/lib/validation'
 import Sidebar from '@/components/Sidebar'
 
 export default function AdminBatchesPage() {
@@ -34,56 +35,57 @@ export default function AdminBatchesPage() {
   }, [])
 
   const handleCreate = async () => {
-    if (!name.trim() || !deptId || !academicYear.trim()) { setError('Name, department and academic year are required'); return }
-    setSaving(true); setError('')
-    const { data, error: err } = await supabase.from('batches').insert({
-      name: name.trim(),
-      department_id: deptId,
-      semester: parseInt(semester),
+    const check = validateBatchInput({
+      name,
+      departmentId: deptId,
+      semester,
       scheme,
-      academic_year: academicYear.trim(),
-      faculty_coordinator_id: coordinatorId || null,
-      is_graduated: false,
-    }).select('*, departments(name, code), faculty_coordinator:faculty_coordinator_id(full_name)').single()
+      academicYear,
+      coordinatorId,
+    })
+    if (!check.value) { setError(check.error || 'Invalid input.'); return }
+    setSaving(true); setError('')
+    try {
+      const res = await fetch('/api/admin/batches', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, departmentId: deptId, semester, scheme, academicYear, coordinatorId }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Could not create the batch.')
 
-    if (err) { setError(err.message); setSaving(false); return }
-
-    // Auto-create class community for this batch
-    const { data: comm } = await supabase.from('communities').insert({
-      name: data.name,
-      type: 'class',
-      department_id: deptId,
-      batch_id: data.id,
-      created_by: null,
-      status: 'approved',
-      is_active: true,
-      banner_index: 6,
-    }).select().single()
-
-    setBatches(prev => [data, ...prev])
-    setName(''); setDeptId(''); setAcademicYear(''); setCoordinatorId(''); setSaving(false)
+      setBatches(prev => [data.batch, ...prev])
+      setName(''); setDeptId(''); setAcademicYear(''); setCoordinatorId('')
+      if (data.warning) setError(data.warning)
+    } catch (e: any) {
+      setError(e.message || 'Could not create the batch.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleAdvance = async (batch: any) => {
-    if (batch.semester >= 8) {
-      if (!confirm(`Batch is at S8. Mark as graduated?`)) return
-      await supabase.from('batches').update({ is_graduated: true }).eq('id', batch.id)
-      setBatches(prev => prev.map(b => b.id === batch.id ? { ...b, is_graduated: true } : b))
-      return
+    const action = batch.semester >= 8 ? 'graduate' : 'advance'
+    const message = action === 'graduate'
+      ? 'Batch is at S8. Mark as graduated?'
+      : `Advance ${batch.name} from S${batch.semester} to S${batch.semester + 1}?`
+    if (!confirm(message)) return
+
+    setAdvancing(batch.id); setError('')
+    try {
+      const res = await fetch(`/api/admin/batches/${batch.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Could not update the batch.')
+      setBatches(prev => prev.map(b => b.id === batch.id ? { ...b, ...data.batch } : b))
+    } catch (e: any) {
+      setError(e.message || 'Could not update the batch.')
+    } finally {
+      setAdvancing(null)
     }
-    if (!confirm(`Advance ${batch.name} from S${batch.semester} to S${batch.semester + 1}?`)) return
-    setAdvancing(batch.id)
-    const newSem = batch.semester + 1
-    const newName = batch.name.replace(`S${batch.semester}`, `S${newSem}`)
-
-    await supabase.from('batches').update({ semester: newSem, name: newName }).eq('id', batch.id)
-    // Update all students in batch
-    await supabase.from('profiles').update({ semester: newSem }).eq('batch_id', batch.id)
-    // Update class community name
-    await supabase.from('communities').update({ name: newName }).eq('batch_id', batch.id).eq('type', 'class')
-
-    setBatches(prev => prev.map(b => b.id === batch.id ? { ...b, semester: newSem, name: newName } : b))
-    setAdvancing(null)
   }
 
   return (

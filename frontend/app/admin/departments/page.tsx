@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { validateDepartmentInput } from '@/lib/validation'
 import Sidebar from '@/components/Sidebar'
 
 export default function AdminDepartmentsPage() {
@@ -16,18 +17,37 @@ export default function AdminDepartmentsPage() {
   }, [])
 
   const handleAdd = async () => {
-    if (!name.trim() || !code.trim()) { setError('Name and code are required'); return }
+    const check = validateDepartmentInput({ name, code })
+    if (!check.value) { setError(check.error || 'Invalid input.'); return }
     setSaving(true); setError('')
-    const { data, error } = await supabase.from('departments').insert({ name: name.trim(), code: code.trim().toUpperCase() }).select().single()
-    if (error) { setError(error.message); setSaving(false); return }
-    setDepartments(prev => [...prev, data])
-    setName(''); setCode(''); setSaving(false)
+    try {
+      const res = await fetch('/api/admin/departments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, code }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Could not add the department.')
+      setDepartments(prev => [...prev, data.department])
+      setName(''); setCode('')
+    } catch (e: any) {
+      setError(e.message || 'Could not add the department.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this department? This may affect batches and students linked to it.')) return
-    await supabase.from('departments').delete().eq('id', id)
-    setDepartments(prev => prev.filter(d => d.id !== id))
+    setError('')
+    try {
+      const res = await fetch(`/api/admin/departments/${id}`, { method: 'DELETE' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Could not delete the department.')
+      setDepartments(prev => prev.filter(d => d.id !== id))
+    } catch (e: any) {
+      setError(e.message || 'Could not delete the department.')
+    }
   }
 
   return (

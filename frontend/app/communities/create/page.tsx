@@ -1,52 +1,33 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { supabase } from '@/lib/supabase'
+import { validateCommunityInput } from '@/lib/validation'
 import Sidebar from '@/components/Sidebar'
 
 const CATEGORIES = ['Technical', 'Cultural', 'Sports', 'Social', 'Professional']
 
 export default function CreateCommunityPage() {
   const router = useRouter()
-  const [userId, setUserId] = useState('')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [category, setCategory] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      if (user) setUserId(user.id)
-    })
-  }, [])
-
   const handleSubmit = async () => {
-    if (!name.trim()) { setError('Community name is required'); return }
-    if (!category) { setError('Please select a category'); return }
+    const check = validateCommunityInput({ name, description, category })
+    if (!check.value) { setError(check.error || 'Invalid input.'); return }
     setSaving(true)
     setError('')
     try {
-      const { data, error } = await supabase.from('communities').insert({
-        name: name.trim(),
-        description: description.trim() || null,
-        type: 'general',
-        category,
-        created_by: userId,
-        status: 'pending',
-        is_active: false,
-        banner_index: Math.floor(Math.random() * 8),
-      }).select().single()
-
-      if (error) throw error
-
-      // Insert creator as admin member (will be activated on approval)
-      await supabase.from('community_members').insert({
-        community_id: data.id,
-        profile_id: userId,
-        role: 'admin',
+      const res = await fetch('/api/communities', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, description, category }),
       })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Failed to create community')
 
       router.push('/communities')
     } catch (e: any) {
