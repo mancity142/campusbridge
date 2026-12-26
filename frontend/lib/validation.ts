@@ -19,6 +19,25 @@ export const ACHIEVEMENT_TYPES = [
   'second_prize',
   'third_prize',
 ] as const
+export const ACHIEVEMENT_TYPES_2019 = [
+  'participation',
+  'first_prize',
+  'second_prize',
+  'third_prize',
+  'fixed',
+  'tier_1',
+  'tier_2',
+  'tier_3',
+] as const
+export const ACHIEVEMENT_TYPES_2024 = [
+  'participation',
+  'winner_single',
+  'winner_group',
+  'fixed',
+  'tier_1',
+  'tier_2',
+  'tier_3',
+] as const
 export const SEGMENTS = [
   '1-national',
   '2-sports',
@@ -101,6 +120,15 @@ export function isActivityLevel(value: unknown): value is ActivityLevel {
 
 export function isAchievementType(value: unknown): value is AchievementType {
   return isOneOf(ACHIEVEMENT_TYPES, value)
+}
+
+export function isAchievementTypeForScheme(
+  scheme: Scheme,
+  value: unknown
+): value is AchievementType {
+  return scheme === '2024'
+    ? isOneOf(ACHIEVEMENT_TYPES_2024, value)
+    : isOneOf(ACHIEVEMENT_TYPES_2019, value)
 }
 
 export function isSegment(value: unknown): boolean {
@@ -383,6 +411,9 @@ export function validateCertificateInput(
   if (!isAchievementType(achievementRaw)) {
     return { error: 'Achievement type is not valid.' }
   }
+  if (!isAchievementTypeForScheme(scheme, achievementRaw)) {
+    return { error: 'Achievement type is not valid for your scheme.' }
+  }
   const achievement_type = achievementRaw
 
   const levelRaw = cleanText(input.eventLevel, 20).toLowerCase()
@@ -392,6 +423,10 @@ export function validateCertificateInput(
   if (isLevelBasedAchievement(achievement_type) && !levelRaw) {
     return { error: 'Please select an event level for this achievement type.' }
   }
+  // Fixed and tier types do not use an event level.
+  const event_level = isLevelBasedAchievement(achievement_type)
+    ? (levelRaw as ActivityLevel)
+    : null
 
   let group_number: number | null = null
   let segment: string | null = null
@@ -418,7 +453,7 @@ export function validateCertificateInput(
       segment,
       sub_activity_code,
       achievement_type,
-      event_level: levelRaw ? (levelRaw as ActivityLevel) : null,
+      event_level,
     },
   }
 }

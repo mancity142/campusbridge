@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
-import { calculateSuggestedPoints } from '@/lib/activityPoints'
+import { calculateSuggestedPoints, getAllowedAchievementTypes } from '@/lib/activityPoints'
 import {
   isLevelBasedAchievement,
   validateCertificateFile,
@@ -72,11 +72,13 @@ export default function UploadCertificatePage() {
   const [subActivityName, setSubActivityName] = useState('')
   const [eventLevel, setEventLevel] = useState('')
   const [achievementType, setAchievementType] = useState('')
-  const [preview, setPreview] = useState<{ suggestedPoints: number; maxPoints: number; alreadyEarned: number } | null>(null)
+  const [preview, setPreview] = useState<{ suggestedPoints: number; maxPoints: number; alreadyEarned: number; message?: string } | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
 
   const scheme = profile?.scheme ?? '2024'
   const is2024 = scheme === '2024'
+  const selectedRule = subActivities.find(a => a.sub_activity_code === subActivityCode) ?? null
+  const allowedTypes = selectedRule ? getAllowedAchievementTypes(selectedRule, scheme) : []
 
   useEffect(() => {
     const load = async () => {
@@ -102,7 +104,7 @@ export default function UploadCertificatePage() {
 
       let query = supabase
         .from('ktu_rules')
-        .select('sub_activity_code, sub_activity_name')
+        .select('*')
         .eq('scheme', scheme)
 
       if (is2024) query = query.eq('group_number', groupNumber)
@@ -122,7 +124,11 @@ export default function UploadCertificatePage() {
   // Live points preview
   useEffect(() => {
     const fetchPreview = async () => {
-      if (!profile || !subActivityCode || !achievementType) { setPreview(null); return }
+      const needsLevel = isLevelBasedAchievement(achievementType)
+      if (!profile || !subActivityCode || !achievementType || !selectedRule || (needsLevel && !eventLevel)) {
+        setPreview(null)
+        return
+      }
       setPreviewLoading(true)
       const result = await calculateSuggestedPoints({
         profileId: profile.id,
@@ -130,12 +136,13 @@ export default function UploadCertificatePage() {
         subActivityCode,
         eventLevel: eventLevel || null,
         achievementType,
+        rule: selectedRule,
       })
       setPreview(result)
       setPreviewLoading(false)
     }
     fetchPreview()
-  }, [subActivityCode, eventLevel, achievementType, profile])
+  }, [subActivityCode, eventLevel, achievementType, profile, selectedRule])
 
   const handleSubmit = async () => {
     const check = validateCertificateInput({
@@ -257,11 +264,13 @@ export default function UploadCertificatePage() {
             <div className="card">
               <div className="input-group" style={{ marginBottom: 0 }}>
                 <label className="input-label">Achievement Type</label>
-                <select className="input" value={achievementType} onChange={e => { setAchievementType(e.target.value); setPreview(null) }}>
+                <select className="input" value={achievementType} onChange={e => { setAchievementType(e.target.value); setEventLevel(''); setPreview(null) }}>
                   <option value="">Select type…</option>
-                  {(is2024 ? ACHIEVEMENT_TYPES_2024 : ACHIEVEMENT_TYPES_2019).map(a => (
-                    <option key={a.value} value={a.value}>{a.label}</option>
-                  ))}
+                  {(is2024 ? ACHIEVEMENT_TYPES_2024 : ACHIEVEMENT_TYPES_2019)
+                    .filter(a => (allowedTypes as string[]).includes(a.value))
+                    .map(a => (
+                      <option key={a.value} value={a.value}>{a.label}</option>
+                    ))}
                 </select>
               </div>
             </div>
@@ -306,7 +315,7 @@ export default function UploadCertificatePage() {
                   </div>
                   {preview.suggestedPoints === 0 && (
                     <div style={{ fontSize: '12px', color: 'var(--red)', marginTop: '8px' }}>
-                      ⚠ Max points already reached for this activity, or a higher-level record exists.
+                      ⚠ {preview.message || 'Max points already reached for this activity, or a higher-level record exists.'}
                     </div>
                   )}
                 </div>

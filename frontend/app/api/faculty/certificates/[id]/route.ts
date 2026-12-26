@@ -116,7 +116,7 @@ export async function POST(
 
   const studentScheme = isScheme(student.scheme) ? student.scheme : '2024'
 
-  const { suggestedPoints } = await calculateSuggestedPoints({
+  const calc = await calculateSuggestedPoints({
     profileId: cert.profile_id,
     scheme: studentScheme,
     subActivityCode: cert.sub_activity_code ?? 'unknown',
@@ -124,6 +124,14 @@ export async function POST(
     achievementType: cert.achievement_type ?? 'fixed',
     client: auth.supabase,
   })
+  if (calc.error) {
+    return NextResponse.json(
+      { error: calc.error },
+      { status: calc.errorStatus ?? 500 }
+    )
+  }
+  const suggestedPoints = calc.suggestedPoints
+  const eventLevel = calc.eventLevel ?? null
 
   const { error: recordError } = await auth.supabase
     .from('activity_point_records')
@@ -134,7 +142,7 @@ export async function POST(
       group_number: cert.group_number ?? null,
       segment: cert.segment ?? null,
       sub_activity_code: cert.sub_activity_code ?? null,
-      event_level: cert.event_level ?? null,
+      event_level: eventLevel,
       achievement_type: cert.achievement_type ?? null,
       awarded_points: suggestedPoints,
       approved_by: auth.user.id,
@@ -152,6 +160,7 @@ export async function POST(
     .update({
       status: 'approved',
       awarded_points: suggestedPoints,
+      event_level: eventLevel,
       reviewed_by: auth.user.id,
       reviewed_at: now,
       faculty_remarks: remarks,

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { calculateSuggestedPoints } from '@/lib/activityPoints'
+import { calculateSuggestedPoints, validateCertificateForRule } from '@/lib/activityPoints'
 import { requireApiRole } from '@/lib/supabase/server'
 import {
   isScheme,
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
 
   const { data: rule, error: ruleError } = await auth.supabase
     .from('ktu_rules')
-    .select('scheme, group_number, segment, sub_activity_code, sub_activity_name')
+    .select('*')
     .eq('scheme', scheme)
     .eq('sub_activity_code', input.sub_activity_code)
     .maybeSingle()
@@ -98,14 +98,33 @@ export async function POST(request: Request) {
     )
   }
 
-  const { suggestedPoints, maxPoints, alreadyEarned } = await calculateSuggestedPoints({
+  const ruleCheck = validateCertificateForRule({
+    rule,
+    scheme,
+    achievementType: input.achievement_type,
+    eventLevel: input.event_level,
+  })
+  if (!ruleCheck.value) {
+    return NextResponse.json({ error: ruleCheck.error }, { status: 400 })
+  }
+  const eventLevel = ruleCheck.value.event_level
+
+  const calc = await calculateSuggestedPoints({
     profileId: auth.user.id,
     scheme,
     subActivityCode: input.sub_activity_code,
-    eventLevel: input.event_level,
+    eventLevel,
     achievementType: input.achievement_type,
     client: auth.supabase,
+    rule,
   })
+  if (calc.error) {
+    return NextResponse.json(
+      { error: calc.error },
+      { status: calc.errorStatus ?? 500 }
+    )
+  }
+  const { suggestedPoints, maxPoints, alreadyEarned } = calc
 
   const filePath = `certificates/${auth.user.id}/${Date.now()}.pdf`
   const { error: uploadError } = await auth.supabase.storage
@@ -130,7 +149,7 @@ export async function POST(request: Request) {
     segment: input.segment,
     sub_activity_code: input.sub_activity_code,
     sub_activity_name: rule.sub_activity_name,
-    event_level: input.event_level,
+    event_level: eventLevel,
     achievement_type: input.achievement_type,
     suggested_points: suggestedPoints,
     awarded_points: null,
