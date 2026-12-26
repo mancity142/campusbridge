@@ -52,6 +52,13 @@ export async function POST(
 
   const now = new Date()
 
+  if (event.event_date && new Date(event.event_date) < now) {
+    return NextResponse.json(
+      { error: 'This event has already happened.' },
+      { status: 400 }
+    )
+  }
+
   if (action === 'unregister') {
     const { data: deleted, error: deleteError } = await auth.supabase
       .from('event_registrations')
@@ -76,12 +83,6 @@ export async function POST(
     return NextResponse.json({ ok: true, registered: false })
   }
 
-  if (event.event_date && new Date(event.event_date) < now) {
-    return NextResponse.json(
-      { error: 'This event has already happened.' },
-      { status: 400 }
-    )
-  }
   if (event.registration_deadline && new Date(event.registration_deadline) < now) {
     return NextResponse.json(
       { error: 'The registration deadline has passed.' },

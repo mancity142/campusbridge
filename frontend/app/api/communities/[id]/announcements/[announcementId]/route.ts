@@ -1,14 +1,18 @@
 import { NextResponse } from 'next/server'
-import { requireApiRole, requireCommunityAdmin } from '@/lib/supabase/server'
+import {
+  requireApiRole,
+  requireCommunityAdmin,
+  type ApiAuthSuccess,
+} from '@/lib/supabase/server'
 import { isValidUuid } from '@/lib/validation'
 
 type Params = { params: Promise<{ id: string; announcementId: string }> }
 
 async function checkAccess(
-  auth: Extract<Awaited<ReturnType<typeof requireApiRole>>, { ok: true }>,
+  auth: ApiAuthSuccess,
   id: string,
   announcementId: string
-) {
+): Promise<NextResponse | null> {
   if (!isValidUuid(id)) {
     return NextResponse.json({ error: 'Community id is not valid.' }, { status: 400 })
   }
@@ -28,6 +32,20 @@ async function checkAccess(
   return null
 }
 
+function checkResult(
+  error: unknown,
+  rows: { id?: unknown }[] | null,
+  failMessage: string
+): NextResponse | null {
+  if (error) {
+    return NextResponse.json({ error: failMessage }, { status: 500 })
+  }
+  if (!rows || rows.length === 0) {
+    return NextResponse.json({ error: 'Announcement not found.' }, { status: 404 })
+  }
+  return null
+}
+
 // PATCH /api/communities/[id]/announcements/[announcementId]
 // Body: { is_pinned: boolean }
 // Only a community admin or a system_admin can pin or unpin an announcement.
@@ -38,8 +56,8 @@ export async function PATCH(request: Request, { params }: Params) {
   }
 
   const { id, announcementId } = await params
-  const failed = await checkAccess(auth, id, announcementId)
-  if (failed) return failed
+  const accessError = await checkAccess(auth, id, announcementId)
+  if (accessError) return accessError
 
   let body: unknown
   try {
@@ -60,12 +78,8 @@ export async function PATCH(request: Request, { params }: Params) {
     .eq('community_id', id)
     .select('id')
 
-  if (error) {
-    return NextResponse.json({ error: 'Could not update the announcement.' }, { status: 500 })
-  }
-  if (!data || data.length === 0) {
-    return NextResponse.json({ error: 'Announcement not found.' }, { status: 404 })
-  }
+  const resultError = checkResult(error, data, 'Could not update the announcement.')
+  if (resultError) return resultError
 
   return NextResponse.json({ ok: true })
 }
@@ -79,8 +93,8 @@ export async function DELETE(_request: Request, { params }: Params) {
   }
 
   const { id, announcementId } = await params
-  const failed = await checkAccess(auth, id, announcementId)
-  if (failed) return failed
+  const accessError = await checkAccess(auth, id, announcementId)
+  if (accessError) return accessError
 
   const { data, error } = await auth.supabase
     .from('announcements')
@@ -89,12 +103,8 @@ export async function DELETE(_request: Request, { params }: Params) {
     .eq('community_id', id)
     .select('id')
 
-  if (error) {
-    return NextResponse.json({ error: 'Could not delete the announcement.' }, { status: 500 })
-  }
-  if (!data || data.length === 0) {
-    return NextResponse.json({ error: 'Announcement not found.' }, { status: 404 })
-  }
+  const resultError = checkResult(error, data, 'Could not delete the announcement.')
+  if (resultError) return resultError
 
   return NextResponse.json({ ok: true })
 }

@@ -1,18 +1,94 @@
 import { NextResponse } from 'next/server'
-import { requireApiRole, requireCommunityAdmin } from '@/lib/supabase/server'
+import {
+  requireApiRole,
+  requireCommunityAdmin,
+  type ApiAuthSuccess,
+  type ServerSupabaseClient,
+} from '@/lib/supabase/server'
 import { isCommunityMemberRole, isValidUuid } from '@/lib/validation'
 
 type Params = { params: Promise<{ id: string; profileId: string }> }
 
-async function countAdmins(
-  auth: Extract<Awaited<ReturnType<typeof requireApiRole>>, { ok: true }>,
-  communityId: string
-) {
-  return auth.supabase
+interface MemberRow {
+  profile_id: string
+  role: string
+}
+
+async function loadTarget(
+  auth: ApiAuthSuccess,
+  id: string,
+  profileId: string,
+  selfError: string
+): Promise<{ error: NextResponse } | { member: MemberRow }> {
+  if (!isValidUuid(id)) {
+    return {
+      error: NextResponse.json({ error: 'Community id is not valid.' }, { status: 400 }),
+    }
+  }
+  if (!isValidUuid(profileId)) {
+    return {
+      error: NextResponse.json({ error: 'Member id is not valid.' }, { status: 400 }),
+    }
+  }
+
+  const admin = await requireCommunityAdmin(
+    auth.supabase,
+    id,
+    auth.user.id,
+    auth.profile.role
+  )
+  if (!admin.ok) {
+    return { error: NextResponse.json({ error: admin.error }, { status: admin.status }) }
+  }
+  if (profileId === auth.user.id) {
+    return { error: NextResponse.json({ error: selfError }, { status: 400 }) }
+  }
+
+  const { data: member, error } = await auth.supabase
+    .from('community_members')
+    .select('profile_id, role')
+    .eq('community_id', id)
+    .eq('profile_id', profileId)
+    .maybeSingle()
+
+  if (error) {
+    return {
+      error: NextResponse.json({ error: 'Could not check the member.' }, { status: 500 }),
+    }
+  }
+  if (!member) {
+    return { error: NextResponse.json({ error: 'Member not found.' }, { status: 404 }) }
+  }
+  return { member: member as MemberRow }
+}
+
+// Blocks a role change or removal when it would leave no community admin.
+async function blockLastAdmin(
+  supabase: ServerSupabaseClient,
+  communityId: string,
+  member: MemberRow
+): Promise<NextResponse | null> {
+  if (member.role !== 'admin') return null
+
+  const { count, error } = await supabase
     .from('community_members')
     .select('profile_id', { count: 'exact', head: true })
     .eq('community_id', communityId)
     .eq('role', 'admin')
+
+  if (error) {
+    return NextResponse.json(
+      { error: 'Could not count the community admins.' },
+      { status: 500 }
+    )
+  }
+  if ((count ?? 0) <= 1) {
+    return NextResponse.json(
+      { error: 'You cannot remove the last community admin.' },
+      { status: 400 }
+    )
+  }
+  return null
 }
 
 // PATCH /api/communities/[id]/members/[profileId]
@@ -23,24 +99,6 @@ export async function PATCH(request: Request, { params }: Params) {
   const auth = await requireApiRole(['student', 'faculty', 'system_admin'])
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status })
-  }
-
-  const { id, profileId } = await params
-  if (!isValidUuid(id)) {
-    return NextResponse.json({ error: 'Community id is not valid.' }, { status: 400 })
-  }
-  if (!isValidUuid(profileId)) {
-    return NextResponse.json({ error: 'Member id is not valid.' }, { status: 400 })
-  }
-
-  const admin = await requireCommunityAdmin(
-    auth.supabase,
-    id,
-    auth.user.id,
-    auth.profile.role
-  )
-  if (!admin.ok) {
-    return NextResponse.json({ error: admin.error }, { status: admin.status })
   }
 
   let body: unknown
@@ -54,47 +112,23 @@ export async function PATCH(request: Request, { params }: Params) {
   if (!isCommunityMemberRole(role)) {
     return NextResponse.json({ error: 'Role must be admin or member.' }, { status: 400 })
   }
-  if (profileId === auth.user.id) {
-    return NextResponse.json({ error: 'You cannot change your own role.' }, { status: 400 })
+
+  const { id, profileId } = await params
+  const target = await loadTarget(auth, id, profileId, 'You cannot change your own role.')
+  if ('error' in target) return target.error
+
+  if (role !== 'admin') {
+    const lastAdminError = await blockLastAdmin(auth.supabase, id, target.member)
+    if (lastAdminError) return lastAdminError
   }
 
-  const { data: member, error: memberError } = await auth.supabase
-    .from('community_members')
-    .select('profile_id, role')
-    .eq('community_id', id)
-    .eq('profile_id', profileId)
-    .maybeSingle()
-
-  if (memberError) {
-    return NextResponse.json({ error: 'Could not check the member.' }, { status: 500 })
-  }
-  if (!member) {
-    return NextResponse.json({ error: 'Member not found.' }, { status: 404 })
-  }
-
-  if (member.role === 'admin' && role !== 'admin') {
-    const { count, error: countError } = await countAdmins(auth, id)
-    if (countError) {
-      return NextResponse.json(
-        { error: 'Could not count the community admins.' },
-        { status: 500 }
-      )
-    }
-    if ((count ?? 0) <= 1) {
-      return NextResponse.json(
-        { error: 'You cannot remove the last community admin.' },
-        { status: 400 }
-      )
-    }
-  }
-
-  const { error: updateError } = await auth.supabase
+  const { error } = await auth.supabase
     .from('community_members')
     .update({ role })
     .eq('community_id', id)
     .eq('profile_id', profileId)
 
-  if (updateError) {
+  if (error) {
     return NextResponse.json({ error: 'Could not update the member role.' }, { status: 500 })
   }
 
@@ -111,67 +145,19 @@ export async function DELETE(_request: Request, { params }: Params) {
   }
 
   const { id, profileId } = await params
-  if (!isValidUuid(id)) {
-    return NextResponse.json({ error: 'Community id is not valid.' }, { status: 400 })
-  }
-  if (!isValidUuid(profileId)) {
-    return NextResponse.json({ error: 'Member id is not valid.' }, { status: 400 })
-  }
+  const target = await loadTarget(auth, id, profileId, 'You cannot remove yourself here.')
+  if ('error' in target) return target.error
 
-  const admin = await requireCommunityAdmin(
-    auth.supabase,
-    id,
-    auth.user.id,
-    auth.profile.role
-  )
-  if (!admin.ok) {
-    return NextResponse.json({ error: admin.error }, { status: admin.status })
-  }
+  const lastAdminError = await blockLastAdmin(auth.supabase, id, target.member)
+  if (lastAdminError) return lastAdminError
 
-  if (profileId === auth.user.id) {
-    return NextResponse.json(
-      { error: 'You cannot remove yourself here.' },
-      { status: 400 }
-    )
-  }
-
-  const { data: member, error: memberError } = await auth.supabase
-    .from('community_members')
-    .select('profile_id, role')
-    .eq('community_id', id)
-    .eq('profile_id', profileId)
-    .maybeSingle()
-
-  if (memberError) {
-    return NextResponse.json({ error: 'Could not check the member.' }, { status: 500 })
-  }
-  if (!member) {
-    return NextResponse.json({ error: 'Member not found.' }, { status: 404 })
-  }
-
-  if (member.role === 'admin') {
-    const { count, error: countError } = await countAdmins(auth, id)
-    if (countError) {
-      return NextResponse.json(
-        { error: 'Could not count the community admins.' },
-        { status: 500 }
-      )
-    }
-    if ((count ?? 0) <= 1) {
-      return NextResponse.json(
-        { error: 'You cannot remove the last community admin.' },
-        { status: 400 }
-      )
-    }
-  }
-
-  const { error: deleteError } = await auth.supabase
+  const { error } = await auth.supabase
     .from('community_members')
     .delete()
     .eq('community_id', id)
     .eq('profile_id', profileId)
 
-  if (deleteError) {
+  if (error) {
     return NextResponse.json({ error: 'Could not remove the member.' }, { status: 500 })
   }
 

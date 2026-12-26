@@ -35,7 +35,7 @@ export async function PATCH(
 
   const { data: community, error: communityError } = await auth.supabase
     .from('communities')
-    .select('id, name, created_by, status, type')
+    .select('id, created_by, status, type')
     .eq('id', id)
     .maybeSingle()
 
@@ -61,12 +61,14 @@ export async function PATCH(
   const approved = action === 'approve'
   const status = approved ? 'approved' : 'rejected'
 
-  const { error: updateError } = await auth.supabase
+  const { data: updated, error: updateError } = await auth.supabase
     .from('communities')
     .update({ status, is_active: approved })
     .eq('id', id)
+    .eq('status', 'pending')
+    .select('id')
 
-  if (updateError) {
+  if (updateError || !updated || updated.length === 0) {
     return NextResponse.json({ error: 'Could not update the community.' }, { status: 500 })
   }
 

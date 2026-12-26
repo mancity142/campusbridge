@@ -30,6 +30,8 @@ export async function createServerSupabase() {
   )
 }
 
+export type ServerSupabaseClient = Awaited<ReturnType<typeof createServerSupabase>>
+
 export interface SessionProfile {
   id: string
   email: string
@@ -59,11 +61,13 @@ export async function getSessionProfile() {
 type ApiAuthResult =
   | {
       ok: true
-      supabase: Awaited<ReturnType<typeof createServerSupabase>>
+      supabase: ServerSupabaseClient
       user: User
       profile: SessionProfile
     }
   | { ok: false; status: 401 | 403; error: string }
+
+export type ApiAuthSuccess = Extract<ApiAuthResult, { ok: true }>
 
 // Use this at the top of every privileged route handler.
 // It returns 401 when there is no session, 403 when the role is wrong.
@@ -90,7 +94,7 @@ type CommunityAdminResult =
 // Returns ok when the user is a system_admin or a community admin for the
 // given community.
 export async function requireCommunityAdmin(
-  supabase: Awaited<ReturnType<typeof createServerSupabase>>,
+  supabase: ServerSupabaseClient,
   communityId: string,
   userId: string,
   role: Role

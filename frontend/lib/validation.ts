@@ -555,11 +555,10 @@ export function validateKtuRuleUpdate(
 export function validateCommunityDecision(
   input: Record<string, unknown>
 ): { value?: { action: 'approve' | 'reject' }; error?: string } {
-  const action = input.action
-  if (action !== 'approve' && action !== 'reject') {
+  if (!isOneOf(REVIEW_ACTIONS, input.action)) {
     return { error: 'Action must be approve or reject.' }
   }
-  return { value: { action } }
+  return { value: { action: input.action } }
 }
 
 // ---------------------------------------------------------------------------
@@ -574,10 +573,10 @@ export interface CertificateReviewInput {
 export function validateCertificateReviewInput(
   input: Record<string, unknown>
 ): { value?: CertificateReviewInput; error?: string } {
-  const action = input.action
-  if (action !== 'approve' && action !== 'reject') {
+  if (!isOneOf(REVIEW_ACTIONS, input.action)) {
     return { error: 'Action must be approve or reject.' }
   }
+  const action = input.action
 
   const remarksRaw = typeof input.remarks === 'string' ? input.remarks.trim() : ''
   if (remarksRaw.length > 1000) {
@@ -627,6 +626,8 @@ export function validateAnnouncementInput(
 }
 
 export const COMMUNITY_MEMBER_ROLES = ['admin', 'member'] as const
+const REVIEW_ACTIONS = ['approve', 'reject'] as const
+const REGISTRATION_ACTIONS = ['register', 'unregister'] as const
 
 export function isCommunityMemberRole(value: unknown): value is 'admin' | 'member' {
   return isOneOf(COMMUNITY_MEMBER_ROLES, value)
@@ -639,9 +640,8 @@ export function isCommunityMemberRole(value: unknown): value is 'admin' | 'membe
 export function validateEventRegistrationInput(
   input: Record<string, unknown>
 ): { value?: { action: 'register' | 'unregister' }; error?: string } {
-  const action = input.action
-  if (action !== 'register' && action !== 'unregister') {
+  if (!isOneOf(REGISTRATION_ACTIONS, input.action)) {
     return { error: 'Action must be register or unregister.' }
   }
-  return { value: { action } }
+  return { value: { action: input.action } }
 }

@@ -42,7 +42,7 @@ export async function POST(
   const { data: cert, error: certError } = await auth.supabase
     .from('certificates')
     .select(
-      'id, profile_id, title, scheme, group_number, segment, sub_activity_code, event_level, achievement_type, status'
+      'id, profile_id, title, group_number, segment, sub_activity_code, event_level, achievement_type, status'
     )
     .eq('id', id)
     .maybeSingle()
@@ -96,6 +96,7 @@ export async function POST(
         faculty_remarks: remarks,
       })
       .eq('id', id)
+      .eq('status', 'pending')
       .select('id')
 
     if (updateError || !updated || updated.length === 0) {
@@ -156,6 +157,7 @@ export async function POST(
       faculty_remarks: remarks,
     })
     .eq('id', id)
+    .eq('status', 'pending')
     .select('id')
 
   if (updateError || !updated || updated.length === 0) {
