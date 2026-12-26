@@ -82,3 +82,37 @@ export async function requireApiRole(roles: Role[]): Promise<ApiAuthResult> {
 
   return { ok: true, supabase, user, profile }
 }
+
+type CommunityAdminResult =
+  | { ok: true }
+  | { ok: false; status: 403 | 500; error: string }
+
+// Returns ok when the user is a system_admin or a community admin for the
+// given community.
+export async function requireCommunityAdmin(
+  supabase: Awaited<ReturnType<typeof createServerSupabase>>,
+  communityId: string,
+  userId: string,
+  role: Role
+): Promise<CommunityAdminResult> {
+  if (role === 'system_admin') return { ok: true }
+
+  const { data, error } = await supabase
+    .from('community_members')
+    .select('role')
+    .eq('community_id', communityId)
+    .eq('profile_id', userId)
+    .maybeSingle()
+
+  if (error) {
+    return { ok: false, status: 500, error: 'Could not check your membership.' }
+  }
+  if (!data || data.role !== 'admin') {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Only a community admin can do this action.',
+    }
+  }
+  return { ok: true }
+}

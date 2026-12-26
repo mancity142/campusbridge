@@ -50,45 +50,68 @@ export default function CommunityManagePage() {
     load()
   }, [id])
 
+  const request = async (url: string, method: string, body?: unknown) => {
+    const res = await fetch(url, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || 'Request failed.')
+    return data
+  }
+
   const handleCreateAnnouncement = async () => {
-    if (!annTitle.trim() || !annContent.trim()) return
     setSavingAnn(true)
-    const { data } = await supabase.from('announcements').insert({
-      community_id: id,
-      title: annTitle.trim(),
-      content: annContent.trim(),
-      created_by: userId,
-      is_pinned: true,
-      expires_at: annExpiry || null,
-    }).select().single()
-    if (data) setAnnouncements(prev => [data, ...prev])
-    setAnnTitle(''); setAnnContent(''); setAnnExpiry('')
-    setSavingAnn(false)
+    try {
+      const data = await request(`/api/communities/${id}/announcements`, 'POST', {
+        title: annTitle,
+        content: annContent,
+        expiresAt: annExpiry,
+      })
+      if (data.announcement) setAnnouncements(prev => [data.announcement, ...prev])
+      setAnnTitle(''); setAnnContent(''); setAnnExpiry('')
+    } catch (e: any) {
+      alert(e.message)
+    } finally {
+      setSavingAnn(false)
+    }
   }
 
   const handleUnpin = async (annId: string) => {
-    await supabase.from('announcements').update({ is_pinned: false }).eq('id', annId)
-    setAnnouncements(prev => prev.filter(a => a.id !== annId))
+    try {
+      await request(`/api/communities/${id}/announcements/${annId}`, 'PATCH', { is_pinned: false })
+      setAnnouncements(prev => prev.filter(a => a.id !== annId))
+    } catch (e: any) {
+      alert(e.message)
+    }
   }
 
   const handleDeleteAnn = async (annId: string) => {
-    await supabase.from('announcements').delete().eq('id', annId)
-    setAnnouncements(prev => prev.filter(a => a.id !== annId))
+    try {
+      await request(`/api/communities/${id}/announcements/${annId}`, 'DELETE')
+      setAnnouncements(prev => prev.filter(a => a.id !== annId))
+    } catch (e: any) {
+      alert(e.message)
+    }
   }
 
-  const handlePromote = async (profileId: string) => {
-    await supabase.from('community_members').update({ role: 'admin' }).eq('community_id', id).eq('profile_id', profileId)
-    setMembers(prev => prev.map(m => m.profile_id === profileId ? { ...m, role: 'admin' } : m))
-  }
-
-  const handleDemote = async (profileId: string) => {
-    await supabase.from('community_members').update({ role: 'member' }).eq('community_id', id).eq('profile_id', profileId)
-    setMembers(prev => prev.map(m => m.profile_id === profileId ? { ...m, role: 'member' } : m))
+  const handleChangeRole = async (profileId: string, role: 'admin' | 'member') => {
+    try {
+      await request(`/api/communities/${id}/members/${profileId}`, 'PATCH', { role })
+      setMembers(prev => prev.map(m => m.profile_id === profileId ? { ...m, role } : m))
+    } catch (e: any) {
+      alert(e.message)
+    }
   }
 
   const handleRemove = async (profileId: string) => {
-    await supabase.from('community_members').delete().eq('community_id', id).eq('profile_id', profileId)
-    setMembers(prev => prev.filter(m => m.profile_id !== profileId))
+    try {
+      await request(`/api/communities/${id}/members/${profileId}`, 'DELETE')
+      setMembers(prev => prev.filter(m => m.profile_id !== profileId))
+    } catch (e: any) {
+      alert(e.message)
+    }
   }
 
   if (loading) return (
@@ -190,9 +213,9 @@ export default function CommunityManagePage() {
                 {m.profile_id !== userId && (
                   <div style={{ display: 'flex', gap: '6px' }}>
                     {m.role === 'member' ? (
-                      <button className="btn btn-ghost btn-sm" onClick={() => handlePromote(m.profile_id)} style={{ fontSize: '11px' }}>Make Admin</button>
+                      <button className="btn btn-ghost btn-sm" onClick={() => handleChangeRole(m.profile_id, 'admin')} style={{ fontSize: '11px' }}>Make Admin</button>
                     ) : (
-                      <button className="btn btn-ghost btn-sm" onClick={() => handleDemote(m.profile_id)} style={{ fontSize: '11px' }}>Demote</button>
+                      <button className="btn btn-ghost btn-sm" onClick={() => handleChangeRole(m.profile_id, 'member')} style={{ fontSize: '11px' }}>Demote</button>
                     )}
                     <button className="btn btn-danger btn-sm" onClick={() => handleRemove(m.profile_id)} style={{ fontSize: '11px' }}>Remove</button>
                   </div>

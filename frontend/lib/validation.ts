@@ -547,3 +547,101 @@ export function validateKtuRuleUpdate(
 
   return { value: { field, value } }
 }
+
+// ---------------------------------------------------------------------------
+// Admin: community approval
+// ---------------------------------------------------------------------------
+
+export function validateCommunityDecision(
+  input: Record<string, unknown>
+): { value?: { action: 'approve' | 'reject' }; error?: string } {
+  const action = input.action
+  if (action !== 'approve' && action !== 'reject') {
+    return { error: 'Action must be approve or reject.' }
+  }
+  return { value: { action } }
+}
+
+// ---------------------------------------------------------------------------
+// Faculty: certificate review
+// ---------------------------------------------------------------------------
+
+export interface CertificateReviewInput {
+  action: 'approve' | 'reject'
+  remarks: string | null
+}
+
+export function validateCertificateReviewInput(
+  input: Record<string, unknown>
+): { value?: CertificateReviewInput; error?: string } {
+  const action = input.action
+  if (action !== 'approve' && action !== 'reject') {
+    return { error: 'Action must be approve or reject.' }
+  }
+
+  const remarksRaw = typeof input.remarks === 'string' ? input.remarks.trim() : ''
+  if (remarksRaw.length > 1000) {
+    return { error: 'Remarks must be 1000 characters or less.' }
+  }
+  if (action === 'reject' && !remarksRaw) {
+    return { error: 'Please enter a reason for rejection.' }
+  }
+
+  return { value: { action, remarks: remarksRaw || null } }
+}
+
+// ---------------------------------------------------------------------------
+// Community manage: announcements and members
+// ---------------------------------------------------------------------------
+
+export interface AnnouncementInput {
+  title: string
+  content: string
+  expires_at: string | null
+}
+
+export function validateAnnouncementInput(
+  input: Record<string, unknown>
+): { value?: AnnouncementInput; error?: string } {
+  const title = cleanText(input.title, 150)
+  if (!title) return { error: 'Announcement title is required.' }
+
+  const contentRaw = typeof input.content === 'string' ? input.content.trim() : ''
+  if (!contentRaw) return { error: 'Announcement content is required.' }
+  if (contentRaw.length > 5000) {
+    return { error: 'Announcement content must be 5000 characters or less.' }
+  }
+
+  const expiryRaw = cleanText(input.expiresAt, 40)
+  if (expiryRaw && !isValidDateValue(expiryRaw)) {
+    return { error: 'Expiry date is not valid.' }
+  }
+
+  return {
+    value: {
+      title,
+      content: contentRaw,
+      expires_at: expiryRaw || null,
+    },
+  }
+}
+
+export const COMMUNITY_MEMBER_ROLES = ['admin', 'member'] as const
+
+export function isCommunityMemberRole(value: unknown): value is 'admin' | 'member' {
+  return isOneOf(COMMUNITY_MEMBER_ROLES, value)
+}
+
+// ---------------------------------------------------------------------------
+// Event registration
+// ---------------------------------------------------------------------------
+
+export function validateEventRegistrationInput(
+  input: Record<string, unknown>
+): { value?: { action: 'register' | 'unregister' }; error?: string } {
+  const action = input.action
+  if (action !== 'register' && action !== 'unregister') {
+    return { error: 'Action must be register or unregister.' }
+  }
+  return { value: { action } }
+}

@@ -58,16 +58,26 @@ export default function EventDetailPage() {
 
   const handleRegister = async () => {
     setRegistering(true)
-    if (isRegistered) {
-      await supabase.from('event_registrations').delete().eq('event_id', eventId).eq('profile_id', userId)
-      setIsRegistered(false)
-      setRegCount(p => p - 1)
-    } else {
-      await supabase.from('event_registrations').insert({ event_id: eventId, profile_id: userId })
-      setIsRegistered(true)
-      setRegCount(p => p + 1)
+    try {
+      const res = await fetch(`/api/communities/${id}/events/${eventId}/registrations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: isRegistered ? 'unregister' : 'register' }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Could not update your registration.')
+      if (data.registered) {
+        setIsRegistered(true)
+        setRegCount(p => p + 1)
+      } else {
+        setIsRegistered(false)
+        setRegCount(p => Math.max(0, p - 1))
+      }
+    } catch (e: any) {
+      alert(e.message)
+    } finally {
+      setRegistering(false)
     }
-    setRegistering(false)
   }
 
   if (loading) return (

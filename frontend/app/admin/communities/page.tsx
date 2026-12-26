@@ -25,38 +25,23 @@ export default function Page() {
     rejected: list.filter(c => c.status === 'rejected' && c.type === 'general').length,
   }
 
-  const handleApprove = async (id: string, createdBy: string) => {
+  const handleDecision = async (id: string, action: 'approve' | 'reject') => {
     setActing(id)
-    await supabase.from('communities').update({ status: 'approved', is_active: true }).eq('id', id)
-    if (createdBy) {
-      await supabase.from('notifications').insert({
-        profile_id: createdBy,
-        type: 'community_approved',
-        title: 'Community approved!',
-        body: 'Your community request has been approved.',
-        is_read: false,
-        related_id: id,
+    try {
+      const res = await fetch(`/api/admin/communities/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
       })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Could not update the community.')
+      const approved = action === 'approve'
+      setList(prev => prev.map(c => c.id === id ? { ...c, status: approved ? 'approved' : 'rejected', is_active: approved } : c))
+    } catch (e: any) {
+      alert(e.message)
+    } finally {
+      setActing(null)
     }
-    setList(prev => prev.map(c => c.id === id ? { ...c, status: 'approved', is_active: true } : c))
-    setActing(null)
-  }
-
-  const handleReject = async (id: string, createdBy: string) => {
-    setActing(id)
-    await supabase.from('communities').update({ status: 'rejected', is_active: false }).eq('id', id)
-    if (createdBy) {
-      await supabase.from('notifications').insert({
-        profile_id: createdBy,
-        type: 'community_rejected',
-        title: 'Community request rejected',
-        body: 'Your community request was not approved.',
-        is_read: false,
-        related_id: id,
-      })
-    }
-    setList(prev => prev.map(c => c.id === id ? { ...c, status: 'rejected' } : c))
-    setActing(null)
   }
 
   return (
@@ -106,10 +91,10 @@ export default function Page() {
                   </div>
                   {tab === 'pending' ? (
                     <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
-                      <button className="btn btn-success btn-sm" disabled={acting === c.id} onClick={() => handleApprove(c.id, c.created_by)}>
+                      <button className="btn btn-success btn-sm" disabled={acting === c.id} onClick={() => handleDecision(c.id, 'approve')}>
                         {acting === c.id ? '...' : '✓ Approve'}
                       </button>
-                      <button className="btn btn-danger btn-sm" disabled={acting === c.id} onClick={() => handleReject(c.id, c.created_by)}>
+                      <button className="btn btn-danger btn-sm" disabled={acting === c.id} onClick={() => handleDecision(c.id, 'reject')}>
                         {acting === c.id ? '...' : '✗ Reject'}
                       </button>
                     </div>

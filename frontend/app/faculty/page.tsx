@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { calculateSuggestedPoints } from '@/lib/activityPoints'
 import Sidebar from '@/components/Sidebar'
 
 export default function FacultyPage() {
@@ -64,56 +63,17 @@ export default function FacultyPage() {
   const handleApprove = async (cert: any) => {
     setReviewingId(cert.id)
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-
-      const studentScheme = cert.profiles?.scheme ?? '2024'
-
-      const { suggestedPoints } = await calculateSuggestedPoints({
-        profileId: cert.profile_id,
-        scheme: studentScheme,
-        subActivityCode: cert.sub_activity_code ?? 'unknown',
-        eventLevel: cert.event_level ?? null,
-        achievementType: cert.achievement_type ?? 'fixed',
+      const res = await fetch(`/api/faculty/certificates/${cert.id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'approve', remarks: remarks[cert.id] || '' }),
       })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Could not approve the certificate.')
 
-      // 1. Insert the activity point record FIRST
-      const { error: recordError } = await supabase.from('activity_point_records').insert({
-        profile_id: cert.profile_id,
-        certificate_id: cert.id,
-        scheme: studentScheme,
-        group_number: cert.group_number ?? null,
-        segment: cert.segment ?? null,
-        sub_activity_code: cert.sub_activity_code ?? null,
-        event_level: cert.event_level ?? null,
-        achievement_type: cert.achievement_type ?? null,
-        awarded_points: suggestedPoints,
-        approved_by: user.id,
-      })
-      if (recordError) throw new Error(`Failed to save points record: ${recordError.message}`)
-
-      // 2. Update the certificate status
-      const { error: certError } = await supabase.from('certificates').update({
-        status: 'approved',
-        awarded_points: suggestedPoints,
-        reviewed_by: user.id,
-        reviewed_at: new Date().toISOString(),
-        faculty_remarks: remarks[cert.id] || null,
-      }).eq('id', cert.id)
-      if (certError) throw new Error(`Failed to update certificate status: ${certError.message}`)
-
-      // 3. Send the notification
-      await supabase.from('notifications').insert({
-        profile_id: cert.profile_id,
-        type: 'certificate_approved',
-        title: 'Certificate Approved',
-        body: `Your certificate "${cert.title}" was approved. You earned ${suggestedPoints} activity points.`,
-        related_id: cert.id,
-      })
-
-      // 4. Update UI ONLY if DB calls succeed
+      const awarded = data.awardedPoints ?? 0
       setPending(prev => prev.filter(c => c.id !== cert.id))
-      setRecentlyReviewed(prev => [{ ...cert, status: 'approved', awarded_points: suggestedPoints }, ...prev])
+      setRecentlyReviewed(prev => [{ ...cert, status: 'approved', awarded_points: awarded }, ...prev])
 
     } catch (e: any) {
       alert(`Approval failed: ${e.message}`)
@@ -129,25 +89,13 @@ export default function FacultyPage() {
     }
     setReviewingId(cert.id)
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-
-      const { error: certError } = await supabase.from('certificates').update({
-        status: 'rejected',
-        awarded_points: null,
-        reviewed_by: user.id,
-        reviewed_at: new Date().toISOString(),
-        faculty_remarks: remarks[cert.id],
-      }).eq('id', cert.id)
-      if (certError) throw new Error(`Failed to update certificate: ${certError.message}`)
-
-      await supabase.from('notifications').insert({
-        profile_id: cert.profile_id,
-        type: 'certificate_rejected',
-        title: 'Certificate Rejected',
-        body: `Your certificate "${cert.title}" was rejected. Reason: ${remarks[cert.id]}`,
-        related_id: cert.id,
+      const res = await fetch(`/api/faculty/certificates/${cert.id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reject', remarks: remarks[cert.id] }),
       })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Could not reject the certificate.')
 
       setPending(prev => prev.filter(c => c.id !== cert.id))
       setRecentlyReviewed(prev => [{ ...cert, status: 'rejected' }, ...prev])
